@@ -139,36 +139,6 @@ const api = {
         return { exec: [execLo, execHi], orig: [origLo, origHi] };
     },
 
-    fireN(sLo, sHi, n) {
-        if (!armed) throw new Error("pivot is not armed");
-        const pa = addrofRaw(pivotObj);
-        const saved = rd8(pa[0], pa[1]);
-        let fired = 0;
-        for (let i = 0; i < n; ++i) {
-            wr8(pa[0], pa[1], sLo, sHi);
-            Math.expm1(pivotObj);
-            fired++;
-        }
-        wr8(pa[0], pa[1], saved[0], saved[1]);
-        return fired;
-    },
-
-    fireAB(aLo, aHi, bLo, bHi, n) {
-        if (!armed) throw new Error("pivot is not armed");
-        const pa = addrofRaw(pivotObj);
-        const saved = rd8(pa[0], pa[1]);
-        let fired = 0;
-        for (let i = 0; i < n; ++i) {
-            wr8(pa[0], pa[1], aLo, aHi);
-            Math.expm1(pivotObj);
-            wr8(pa[0], pa[1], bLo, bHi);
-            Math.expm1(pivotObj);
-            fired += 2;
-        }
-        wr8(pa[0], pa[1], saved[0], saved[1]);
-        return fired;
-    },
-
     fire(sLo, sHi) {
         if (!armed) throw new Error("pivot is not armed");
         const pa = addrofRaw(pivotObj);
@@ -177,6 +147,30 @@ const api = {
         Math.expm1(pivotObj);
         wr8(pa[0], pa[1], saved[0], saved[1]);
         return true;
+    },
+
+    // Wait on a word owned by the main WebProcess, then pivot immediately.
+    // This removes the JavaScript/message-loop gap from two-thread syscall
+    // races.  The ready word lets the main thread prove that the worker is
+    // already polling before it enters its native chain.
+    fireWhenU32(flagLo, flagHi, want, readyLo, readyHi,
+                sLo, sHi, timeoutMs) {
+        if (!armed) throw new Error("pivot is not armed");
+        timeoutMs = (timeoutMs | 0) || 2000;
+        view(readyLo >>> 0, readyHi >>> 0).setUint32(0, 1, true);
+        const flag = view(flagLo >>> 0, flagHi >>> 0);
+        const deadline = Date.now() + timeoutMs;
+        let spins = 0;
+        const maxSpins = Math.max(250000,
+            Math.min(25000000, timeoutMs * 100000));
+        while (spins++ < maxSpins && Date.now() < deadline) {
+            if ((flag.getUint32(0, true) >>> 0) === (want >>> 0)) {
+                api.fire(sLo >>> 0, sHi >>> 0);
+                return { fired: true, timedOut: false };
+            }
+        }
+        return { fired: false, timedOut: true,
+                 iterationCap: spins >= maxSpins };
     },
 
     disarm() {
@@ -193,16 +187,6 @@ const api = {
     release() {
         marker_arr = null;
         return true;
-    },
-
-    spin() {
-
-        const sink = new Uint32Array(4);
-        let x = 1;
-        for (;;) {
-            x = (x * 1103515245 + 12345) >>> 0;
-            sink[x & 3] = x;
-        }
     },
 };
 
