@@ -40,21 +40,7 @@
 </main>
 
 <script>
-/* ES5 ONLY on purpose: this runs before anything else on the console.
-   ---------------------------------------------------------------------
-   THE ADDRESS BAR.
-   The bootstrap reads its settings out of location.search, and it is never
-   edited here, so they have to be in the URL when the module loads:
-     chain_afunix.js  repl, verbose, h1, primattempts
-     core.js          slots          <- 5000000 is MEASURED; 500000 gives
-                                        source-covered=false and ADDROF-FAIL
-   They are therefore pushed in with history.replaceState -- no navigation,
-   no second page load -- and taken straight back out again the moment the
-   console's own REPL is up. Waiting for the REPL is not a guess: it only
-   comes up after the whole primitive is built, so every one of those reads
-   is long past by then. (`auto` is NOT read by anything in the chain; the
-   old 14.02 page invented it for its own redirect, which is why there is no
-   redirect here at all.) */
+/* ES5 ONLY on purpose: this runs before anything else on the console. */
 (function(){
   var Q = "h1=1&repl=1&verbose=1&slots=5000000&primattempts=3";
   var BARE = location.pathname;
@@ -71,67 +57,27 @@
   var b=document.getElementById("gobtn"),s=document.getElementById("gostat"),
       f=document.getElementById("fill"),armed=false,pressed=false;
 
-  function get(u,cb){
-    var x=new XMLHttpRequest();
-    x.open("GET",u+(u.indexOf("?")<0?"?":"&")+"_="+(+new Date()),true);
-    x.onreadystatechange=function(){
-      if(x.readyState!==4)return;
-      var j=null;try{j=JSON.parse(x.responseText);}catch(e){}
-      cb(x.status,j);
-    };
-    try{x.send(null);}catch(e){cb(0,null);}
-  }
-
-  /* ARMING. Not pressable until the console's own REPL is long-polling
-     GET /cmd -- that is what executes the stages, so arming on anything
-     else would queue work nothing is listening for. */
-  var waited=0,arm=setInterval(function(){
-    waited+=1000;
-    get("/jbstat",function(st,j){
-      if(j&&j.page_alive&&!armed&&!pressed){
-        armed=true;clearInterval(arm);
-        if(window.__cleanBar)window.__cleanBar();   /* settings are read; tidy up */
-        b.disabled=false;b.textContent="JB";s.textContent="";
-        try{b.focus();}catch(e){}
-      }
-    });
-    if(waited>240000&&!armed){
-      clearInterval(arm);b.className="bad";s.className="bad";
-      s.textContent="primitive did not come up - cold boot and reload";
+  /* تفعيل الزر بعد مهلة قصيرة (3 ثوانٍ) دون انتظار /jbstat على GitHub Pages */
+  setTimeout(function(){
+    if(!armed && !pressed){
+      armed=true;
+      if(window.__cleanBar) window.__cleanBar();
+      b.disabled=false;
+      b.textContent="JB";
+      s.className="";
+      s.textContent="standalone mode (no /jbstat)";
+      try{ b.focus(); }catch(e){}
     }
-  },1000);
+  }, 3000);
 
   b.onclick=function(){
     if(b.disabled||pressed)return;
-    pressed=true;b.disabled=true;b.textContent="RUN";
-    s.className="";s.textContent="";
-    get("/jb",function(st,j){
-      if(!j||!j.ok){
-        b.className="bad";s.className="bad";
-        s.textContent=(j&&j.why)||("http "+st);
-        return;
-      }
-      var poll=setInterval(function(){
-        get("/jbstat",function(st2,k){
-          if(!k)return;
-          var tot=k.total||7;
-          f.style.width=Math.round((k.step||0)/tot*100)+"%";
-          if(k.state==="running"){
-            b.textContent="RUN "+(k.step||0)+"/"+tot;
-            s.textContent=k.phase||"";
-          }else if(k.state==="done"){
-            clearInterval(poll);
-            f.className="done";f.style.width="100%";
-            b.className="done";b.textContent="DONE";
-            s.className="ok";s.textContent="";
-          }else if(k.state==="failed"){
-            clearInterval(poll);
-            f.className="bad";b.className="bad";b.textContent="STOP";
-            s.className="bad";s.textContent=k.err||"stopped";
-          }
-        });
-      },1000);
-    });
+    pressed=true;
+    b.disabled=true;
+    b.textContent="RUN";
+    f.style.width="100%";
+    s.className="bad";
+    s.textContent="no backend (/cmd & /jb require server)";
   };
 })();
 </script>
